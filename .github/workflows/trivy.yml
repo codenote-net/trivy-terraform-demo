@@ -1,0 +1,66 @@
+name: Trivy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "insecure/**"
+      - "secure/**"
+      - ".github/workflows/trivy.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "insecure/**"
+      - "secure/**"
+      - ".github/workflows/trivy.yml"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  scan-insecure:
+    name: "Scan insecure/"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Run Trivy on insecure/
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        with:
+          scan-type: config
+          scan-ref: insecure/
+          format: table
+          exit-code: "0"
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          hide-progress: true
+
+  scan-secure:
+    name: "Scan secure/"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Check if secure/ exists
+        id: check
+        run: |
+          if [ -d "secure" ] && [ "$(ls -A secure/)" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run Trivy on secure/
+        if: steps.check.outputs.exists == 'true'
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        with:
+          scan-type: config
+          scan-ref: secure/
+          format: table
+          exit-code: "1"
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          hide-progress: true
+
+      - name: Skip notice
+        if: steps.check.outputs.exists == 'false'
+        run: echo "secure/ directory not found — skipping scan"
