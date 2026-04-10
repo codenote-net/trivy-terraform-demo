@@ -1,0 +1,100 @@
+name: Trivy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "insecure/**"
+      - "secure/**"
+      - ".github/workflows/trivy.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "insecure/**"
+      - "secure/**"
+      - ".github/workflows/trivy.yml"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  scan-insecure:
+    name: "Scan insecure/"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Run Trivy on insecure/
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        with:
+          scan-type: config
+          scan-ref: insecure/
+          format: table
+          exit-code: "0"
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          hide-progress: true
+          output: trivy-insecure.txt
+
+      - name: Comment insecure/ results on PR
+        if: github.event_name == 'pull_request' && always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            echo '## Trivy scan: `insecure/`'
+            echo ''
+            echo '> Expected: many failures (intentionally vulnerable code)'
+            echo ''
+            echo '```'
+            cat trivy-insecure.txt
+            echo '```'
+          } > /tmp/comment.md
+          gh pr comment "${{ github.event.number }}" --body-file /tmp/comment.md
+
+  scan-secure:
+    name: "Scan secure/"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Check if secure/ exists
+        id: check
+        run: |
+          if [ -d "secure" ] && [ "$(ls -A secure/)" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run Trivy on secure/
+        if: steps.check.outputs.exists == 'true'
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        with:
+          scan-type: config
+          scan-ref: secure/
+          format: table
+          exit-code: "1"
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          hide-progress: true
+          output: trivy-secure.txt
+
+      - name: Comment secure/ results on PR
+        if: github.event_name == 'pull_request' && steps.check.outputs.exists == 'true' && always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            echo '## Trivy scan: `secure/`'
+            echo ''
+            echo '> Expected: all checks passed'
+            echo ''
+            echo '```'
+            cat trivy-secure.txt
+            echo '```'
+          } > /tmp/comment.md
+          gh pr comment "${{ github.event.number }}" --body-file /tmp/comment.md
+
+      - name: Skip notice
+        if: steps.check.outputs.exists == 'false'
+        run: echo "secure/ directory not found — skipping scan"
